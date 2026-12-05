@@ -221,3 +221,26 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+
+
+
+# Custom project settings
+
+# Python virtual environment
+project/
+myenv/
+
+# Environment variables and secrets
+.env
+.env.*
+
+# Keep example environment configuration
+!.env.example
+
+# VS Code settings (optional)
+# .vscode/
+
+# Local databases
+*.db
+*.sqlite3
