@@ -1,6 +1,6 @@
 import time
 from pinecone import Pinecone , ServerlessSpec
-from langchain_huggingface import HuggingFaceEmbeddings
+from langchain_community.embeddings import FastEmbedEmbeddings
 from langchain_pinecone import PineconeVectorStore
 from app.core.config import get_settings
 
@@ -15,7 +15,7 @@ EMBEDDING_DIMENSIONS = {
     "all-mpnet-base-v2": 768,
     "all-distilroberta-v1": 768,
     "all-minilm-l6-v2": 384,
-    "paraphrase-MiniLM-L6-v2": 384,
+    "paraphrase-minilm-l6-v2": 384,
 }
 
 
@@ -29,9 +29,9 @@ def get_embedding_dimension(model_name: str | None = None) -> int:
     if normalized in EMBEDDING_DIMENSIONS:
         return EMBEDDING_DIMENSIONS[normalized]
     if "all-mpnet-base-v2" in normalized:
-        return 786
+        return 768
     if "all-distilroberta-v1" in normalized:
-        return 786
+        return 768
     if "all-minilm-l6-v2" in normalized:
         return 384
     if "paraphrase-MiniLM-L6-v2" in normalized:
@@ -48,13 +48,9 @@ def get_embeddings():
     global _embeddings
 
     if _embeddings is None:
-        if not settings.embedding_model:
-            raise RuntimeError("EMBEDDING_MODEL is missing")
-
-        _embeddings = HuggingFaceEmbeddings(
-            model_name=settings.embedding_model,
-            model_kwargs={"device": "cpu"},
-            encode_kwargs={"normalize_embeddings": True},
+        _embeddings = FastEmbedEmbeddings(
+            model_name="sentence-transformers/all-MiniLM-L6-v2",
+            cache_dir="/tmp/fastembed",
         )
 
     return _embeddings
@@ -66,27 +62,29 @@ def ensure_index():
         raise RuntimeError("PINECONE_API_KEY is missing")
 
     desired_dimension = get_embedding_dimension()
+
     pc = Pinecone(api_key=settings.pinecone_api_key)
     names = [x["name"] for x in pc.list_indexes()]
 
     if settings.pinecone_index_name in names:
         index_info = pc.describe_index(settings.pinecone_index_name)
         current_dimension = getattr(index_info, "dimension", None)
-        if current_dimension is None and isinstance(index_info, dict):
-            current_dimension = index_info.get("dimension")
 
-        if current_dimension is not None and current_dimension != desired_dimension:
-            pc.delete_index(name=settings.pinecone_index_name)
-            while settings.pinecone_index_name in [x["name"] for x in pc.list_indexes()]:
-                time.sleep(1)
+        if current_dimension != desired_dimension:
+            raise RuntimeError(
+                f"Pinecone index dimension is {current_dimension}, "
+                f"but the embedding model requires {desired_dimension}. "
+                "Please check your Pinecone index configuration."
+            )
 
-    if settings.pinecone_index_name not in [x["name"] for x in pc.list_indexes()]:
+    else:
         pc.create_index(
             name=settings.pinecone_index_name,
             dimension=desired_dimension,
             metric="cosine",
             spec=ServerlessSpec(cloud="aws", region="us-east-1"),
         )
+
         while not pc.describe_index(settings.pinecone_index_name).status["ready"]:
             time.sleep(1)
 
